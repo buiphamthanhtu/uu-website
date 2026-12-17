@@ -1,13 +1,16 @@
 // Đếm lượt xem cho uucreative.co (trang chủ, blog, landing UU DS, Storybook /uu-ds/).
 // Chỉ gửi: đường dẫn trang, trang trước đó (referrer), utm_source, tên nút được bấm.
 // Không cookie, không định danh người xem. Worker cộng 1 vào bộ đếm theo ngày (worker/blog-api.js).
-// Không đếm: máy chủ khác uucreative.co, trình duyệt tự động, người đã mở portal (localStorage "uu-stats-off").
+// Không đếm: máy chủ khác uucreative.co, người đã mở portal (localStorage "uu-stats-off").
+// Trình duyệt tự động vẫn gửi nhưng gắn cờ w:1, Worker ghi riêng thành lượt bot, không cộng vào lượt xem.
 (function () {
   var ENDPOINT = 'https://uu-blog-api.tu-b13.workers.dev/hit';
-  if (location.hostname !== 'uucreative.co' || navigator.webdriver) return;
+  if (location.hostname !== 'uucreative.co') return;
+  var automated = !!navigator.webdriver;
   try { if (localStorage.getItem('uu-stats-off') === '1') return; } catch (e) {}
 
   function send(data) {
+    if (automated) data.w = 1;
     var body = JSON.stringify(data);
     try {
       if (navigator.sendBeacon && navigator.sendBeacon(ENDPOINT, body)) return;

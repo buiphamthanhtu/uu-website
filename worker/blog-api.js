@@ -250,7 +250,22 @@ async function deleteDraft(env, path) {
 // =====================================================================
 // Đếm lượt xem
 // =====================================================================
-const BOT_RE = /bot|crawl|spider|slurp|preview|facebookexternalhit|headless|lighthouse|pingdom|monitor/i;
+const BOT_RE = /bot|crawl|spider|slurp|preview|facebookexternalhit|headless|lighthouse|pingdom|monitor|chatgpt-user|claude-user|perplexity-user|google-inspectiontool|meta-external|bytespider|ccbot/i;
+// Lượt của bot không cộng vào lượt xem mà ghi riêng (kind "bot"): page = tên bot, src = nhóm bot
+const BOTS = [
+  [/GPTBot|OAI-SearchBot|ChatGPT-User/i, "OpenAI (ChatGPT)", "AI"], [/ClaudeBot|Claude-User|Claude-SearchBot|anthropic/i, "Anthropic (Claude)", "AI"],
+  [/PerplexityBot|Perplexity-User/i, "Perplexity", "AI"], [/meta-external/i, "Meta AI", "AI"], [/Bytespider/i, "ByteDance", "AI"],
+  [/CCBot/i, "Common Crawl", "AI"], [/Amazonbot/i, "Amazon", "AI"], [/Google-InspectionTool|Googlebot|GoogleOther/i, "Googlebot", "Tìm kiếm"],
+  [/bingbot/i, "Bingbot", "Tìm kiếm"], [/Applebot/i, "Applebot", "Tìm kiếm"], [/DuckDuckBot/i, "DuckDuckBot", "Tìm kiếm"],
+  [/YandexBot/i, "YandexBot", "Tìm kiếm"], [/coccocbot/i, "Cốc Cốc", "Tìm kiếm"], [/facebookexternalhit/i, "Facebook", "Xem trước link"],
+  [/LinkedInBot/i, "LinkedIn", "Xem trước link"], [/Twitterbot/i, "X", "Xem trước link"], [/Slackbot/i, "Slack", "Xem trước link"],
+  [/Discordbot/i, "Discord", "Xem trước link"], [/TelegramBot/i, "Telegram", "Xem trước link"], [/Zalo/i, "Zalo", "Xem trước link"],
+  [/lighthouse|PageSpeed/i, "Lighthouse", "Kiểm tra tốc độ"], [/HeadlessChrome|headless/i, "Trình duyệt tự động", "Tự động"],
+];
+function botOf(ua, automated) {
+  for (const [re, name, group] of BOTS) if (re.test(ua)) return [name, group];
+  return automated ? ["Trình duyệt tự động", "Tự động"] : ["Bot khác", "Khác"];
+}
 let statsReady = false;
 
 async function ensureStatsTable(env) {
@@ -292,11 +307,14 @@ async function sameSecret(a, b) {
 }
 
 async function recordHit(request, env) {
-  if (!env.STATS_DB || BOT_RE.test(request.headers.get("User-Agent") || "")) return;
+  if (!env.STATS_DB) return;
   const text = await request.text();
   if (text.length > 2000) return;
   const b = JSON.parse(text);
-  const kind = b.k === "c" ? "click" : "view";
+  const ua = request.headers.get("User-Agent") || "";
+  const isBot = BOT_RE.test(ua) || b.w === 1;
+  if (isBot && (b.k === "c" || b.i)) return; // bot: chỉ đếm trang đầu, bỏ lượt bấm và chuyển trang trong Storybook
+  const kind = isBot ? "bot" : b.k === "c" ? "click" : "view";
   const path = String(b.p || "/").slice(0, 300);
   let area, page;
   if (path.startsWith("/uu-ds")) {
@@ -308,7 +326,9 @@ async function recordHit(request, env) {
     area = "site"; page = path.replace(/index\.html$/, "") || "/";
   }
   let src = "";
-  if (kind === "click") {
+  if (kind === "bot") {
+    [page, src] = botOf(ua, b.w === 1);
+  } else if (kind === "click") {
     page = String(b.l || "").trim().slice(0, 80);
     if (!page) return;
   } else {
@@ -321,12 +341,17 @@ async function recordHit(request, env) {
 }
 
 const UTM_NAMES = { zalo: "Zalo", facebook: "Facebook", fb: "Facebook", linkedin: "LinkedIn", threads: "Threads", email: "Email",
-                    google: "Google", github: "GitHub", x: "X", twitter: "X", tiktok: "TikTok", youtube: "YouTube" };
-const HOSTS = [[/(^|\.)google\./, "Google"], [/(^|\.)bing\.com$/, "Bing"], [/(^|\.)duckduckgo\.com$/, "DuckDuckGo"],
+                    google: "Google", github: "GitHub", x: "X", twitter: "X", tiktok: "TikTok", youtube: "YouTube",
+                    chatgpt: "ChatGPT", "chatgpt.com": "ChatGPT", openai: "ChatGPT", perplexity: "Perplexity", "perplexity.ai": "Perplexity",
+                    claude: "Claude", "claude.ai": "Claude", gemini: "Gemini", copilot: "Copilot", deepseek: "DeepSeek", grok: "Grok" };
+// Nguồn là trợ lý AI: dashboard gom các tên này thành "Từ AI"
+const HOSTS = [[/^(gemini|bard)\.google\.com$/, "Gemini"], [/(^|\.)google\./, "Google"], [/(^|\.)bing\.com$/, "Bing"], [/(^|\.)duckduckgo\.com$/, "DuckDuckGo"],
                [/(^|\.)coccoc\.com$/, "Cốc Cốc"], [/(^|\.)(facebook\.com|fb\.com|fb\.me)$/, "Facebook"],
                [/(^|\.)(linkedin\.com|lnkd\.in)$/, "LinkedIn"], [/(^|\.)zalo\.(me|vn)$/, "Zalo"],
                [/(^|\.)threads\.(net|com)$/, "Threads"], [/(^|\.)github\.com$/, "GitHub"], [/(^|\.)(x\.com|twitter\.com|t\.co)$/, "X"],
                [/(^|\.)(chatgpt\.com|openai\.com)$/, "ChatGPT"], [/(^|\.)perplexity\.ai$/, "Perplexity"], [/(^|\.)claude\.ai$/, "Claude"],
+               [/(^|\.)copilot\.(microsoft\.com|com)$/, "Copilot"], [/(^|\.)deepseek\.com$/, "DeepSeek"], [/(^|\.)grok\.com$/, "Grok"],
+               [/^chat\.mistral\.ai$/, "Mistral"], [/(^|\.)meta\.ai$/, "Meta AI"], [/(^|\.)poe\.com$/, "Poe"], [/(^|\.)you\.com$/, "You.com"],
                [/(^|\.)youtube\.com$/, "YouTube"], [/(^|\.)tiktok\.com$/, "TikTok"], [/(^|\.)behance\.net$/, "Behance"],
                [/(^|\.)dribbble\.com$/, "Dribbble"], [/(^|\.)figma\.com$/, "Figma"]];
 
