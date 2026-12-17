@@ -16,6 +16,7 @@
 //   REPO               buiphamthanhtu/uu-website
 //   BRANCH             main (bỏ trống cũng được)
 //   GITHUB_TOKEN       (Secret) fine-grained token: chỉ repo uu-website, Contents = Read and write
+//   STATS_READ_KEY     (Secret, không bắt buộc) khoá chỉ đọc số liệu cho dashboard: GET /export/stats
 //
 // Binding (Settings → Bindings):
 //   STATS_DB           D1 database "uu-stats" — bộ đếm lượt xem và bản nháp. Bảng tự tạo ở lần dùng đầu.
@@ -35,6 +36,9 @@ const tokenCache = new Map(); // access token -> { email, exp }
 
 export default {
   async fetch(request, env) {
+    // Xuất số liệu cho dashboard (gọi từ máy, không qua trình duyệt): chỉ đọc, cần khoá STATS_READ_KEY
+    if (new URL(request.url).pathname === "/export/stats") return exportStats(request, env);
+
     const cors = corsHeaders(request, env);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     if (!cors["Access-Control-Allow-Origin"]) return json({ error: "Nguồn gọi không được phép" }, 403, cors);
@@ -259,6 +263,33 @@ async function ensureStatsTable(env) {
 
 // Ngày theo giờ Việt Nam (UTC+7)
 const vnDay = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+
+// GET /export/stats?from=YYYY-MM-DD&to=YYYY-MM-DD, header "Authorization: Bearer <STATS_READ_KEY>".
+// Chỉ đọc bảng stats; thiếu khoá trên Worker thì route coi như không có.
+async function exportStats(request, env) {
+  const key = env.STATS_READ_KEY || "";
+  const sent = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  if (request.method !== "GET" || key.length < 24 || !(await sameSecret(sent, key))) return json({ error: "Không có quyền" }, 401, {});
+  if (!env.STATS_DB) return json({ error: "Worker chưa nối kho D1 STATS_DB" }, 503, {});
+  const url = new URL(request.url), day = /^\d{4}-\d{2}-\d{2}$/;
+  const to = url.searchParams.get("to") || vnDay();
+  const from = url.searchParams.get("from") || new Date(Date.parse(to) - 179 * 864e5).toISOString().slice(0, 10);
+  if (!day.test(from) || !day.test(to)) return json({ error: "Khoảng ngày sai" }, 400, {});
+  await ensureStatsTable(env);
+  const { results } = await env.STATS_DB.prepare(
+    "SELECT day, kind, area, page, src, n FROM stats WHERE day BETWEEN ? AND ? ORDER BY day").bind(from, to).all();
+  return json({ rows: results, from, to, today: vnDay() }, 200, { "Cache-Control": "no-store" });
+}
+
+// So khoá theo thời gian không đổi (băm cả hai rồi so từng byte)
+async function sameSecret(a, b) {
+  const enc = new TextEncoder();
+  const [x, y] = await Promise.all([a, b].map((v) => crypto.subtle.digest("SHA-256", enc.encode(v))));
+  const p = new Uint8Array(x), q = new Uint8Array(y);
+  let d = 0;
+  for (let i = 0; i < p.length; i++) d |= p[i] ^ q[i];
+  return d === 0;
+}
 
 async function recordHit(request, env) {
   if (!env.STATS_DB || BOT_RE.test(request.headers.get("User-Agent") || "")) return;
