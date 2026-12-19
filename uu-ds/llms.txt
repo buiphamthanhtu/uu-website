@@ -51,4 +51,4 @@ The packages are **not published on the npm registry / pub.dev**: install from G
 - React Native / Expo, branch `native`: `npm i "github:buiphamthanhtu/uu-ds#native-v1.0.1"`. `tokens.g.ts` generated from tokens.json, same scope as Flutter.
 - Flutter, branch `main`, folder `packages/flutter/uu_ds_flutter` (declare `git:` in pubspec with that `path`, `ref: flutter-v1.0.1`). `tokens.g.dart` generated from tokens.json; widgets `UuTextButton`, `UuTextInput`, `UuIcon`… with the same props as web.
 - Widgetbook (real Flutter widgets, viewable on the web): [widgetbook/](widgetbook/).
-- UU Design system Figma file (Figma Community, components and variables per the spec; on conflict the spec wins): https://www.figma.com/community/file/1701990688423474087/uu-design-system
+- UU Design system Figma file (Figma Community, components and variables per the spec; the spec is the standard, and when Figma differs the DS owner reviews it before the wrong side is fixed): https://www.figma.com/community/file/1701990688423474087/uu-design-system
